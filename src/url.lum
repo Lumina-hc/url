@@ -1,0 +1,281 @@
+use sys::byte_len as _len
+use sys::byte_at as _byte_at
+use sys::slice as _slice
+use sys::chr as _chr
+
+fn _is_unreserved(b: i32) bool {
+	if b >= 65 and b <= 90 {
+		back true
+	}
+	if b >= 97 and b <= 122 {
+		back true
+	}
+	if b >= 48 and b <= 57 {
+		back true
+	}
+	back b == 45 or b == 46 or b == 95 or b == 126
+}
+
+fn _hexval(b: i32) i32 {
+	if b >= 48 and b <= 57 {
+		back b - 48
+	}
+	if b >= 65 and b <= 70 {
+		back b - 55
+	}
+	if b >= 97 and b <= 102 {
+		back b - 87
+	}
+	back 0 - 1
+}
+
+fn _hexchar(v: i32) string {
+	if v < 10 {
+		back _chr(48 + v)
+	}
+	back _chr(55 + v)
+}
+
+fn escape(s: string) string {
+	let r: string = ""
+	let n: i32 = _len(s)
+	let i: i32 = 0
+	while i < n {
+		let b: i32 = _byte_at(s, i)
+		if _is_unreserved(b) {
+			r = r + _chr(b)
+		} else {
+			r = r + "%" + _hexchar(b / 16) + _hexchar(b % 16)
+		}
+		i = i + 1
+	}
+	back r
+}
+
+fn _utf8(bs: []i32) string {
+	let r: string = ""
+	let n: i32 = len(bs)
+	let i: i32 = 0
+	while i < n {
+		let b: i32 = bs[i]
+		if b < 128 {
+			r = r + _chr(b)
+			i = i + 1
+		} else {
+			if b >= 194 and b <= 223 and i + 1 < n {
+				let b1: i32 = bs[i + 1]
+				if b1 >= 128 and b1 <= 191 {
+					let cp: i32 = (b - 192) * 64 + (b1 - 128)
+					r = r + _chr(cp)
+					i = i + 2
+					skip
+				}
+			}
+			if b >= 224 and b <= 239 and i + 2 < n {
+				let b1: i32 = bs[i + 1]
+				let b2: i32 = bs[i + 2]
+				if b1 >= 128 and b1 <= 191 and b2 >= 128 and b2 <= 191 {
+					let cp: i32 = (b - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
+					r = r + _chr(cp)
+					i = i + 3
+					skip
+				}
+			}
+			if b >= 240 and b <= 244 and i + 3 < n {
+				let b1: i32 = bs[i + 1]
+				let b2: i32 = bs[i + 2]
+				let b3: i32 = bs[i + 3]
+				if b1 >= 128 and b1 <= 191 and b2 >= 128 and b2 <= 191 and b3 >= 128 and b3 <= 191 {
+					let cp: i32 = (b - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+					r = r + _chr(cp)
+					i = i + 4
+					skip
+				}
+			}
+			r = r + _chr(65533)
+			i = i + 1
+		}
+	}
+	back r
+}
+
+fn _decode(s: string, plus_space: bool) string {
+	let bs: []i32 = []
+	let n: i32 = _len(s)
+	let i: i32 = 0
+	while i < n {
+		let b: i32 = _byte_at(s, i)
+		if b == 37 and i + 2 < n {
+			let h1: i32 = _hexval(_byte_at(s, i + 1))
+			let h2: i32 = _hexval(_byte_at(s, i + 2))
+			if h1 >= 0 and h2 >= 0 {
+				bs = push(bs, h1 * 16 + h2)
+				i = i + 3
+				skip
+			}
+		}
+		if plus_space and b == 43 {
+			bs = push(bs, 32)
+			i = i + 1
+			skip
+		}
+		bs = push(bs, b)
+		i = i + 1
+	}
+	back _utf8(bs)
+}
+
+fn unescape(s: string) string {
+	back _decode(s, false)
+}
+
+fn unescape_query(s: string) string {
+	back _decode(s, true)
+}
+
+fn _find_byte(s: string, from: i32, target: i32) i32 {
+	let n: i32 = _len(s)
+	let i: i32 = from
+	while i < n {
+		if _byte_at(s, i) == target {
+			back i
+		}
+		i = i + 1
+	}
+	back 0 - 1
+}
+
+fn _add_pair(pair: string, m: map) i32 {
+	let plen: i32 = _len(pair)
+	if plen == 0 {
+		back 0
+	}
+	let eq: i32 = _find_byte(pair, 0, 61)
+	if eq < 0 {
+		let k: string = _decode(pair, true)
+		if k != "" {
+			m[k] = ""
+		}
+		back 0
+	}
+	let k: string = _decode(_slice(pair, 0, eq), true)
+	if k == "" {
+		back 0
+	}
+	m[k] = _decode(_slice(pair, eq + 1, plen), true)
+	back 0
+}
+
+fn parse_query(q: string) map {
+	let m: map = map_new()
+	if q == "" {
+		back m
+	}
+	let s: string = q
+	if _byte_at(s, 0) == 63 {
+		s = _slice(s, 1, _len(s))
+	}
+	let hash: i32 = _find_byte(s, 0, 35)
+	if hash >= 0 {
+		s = _slice(s, 0, hash)
+	}
+	let n: i32 = _len(s)
+	let start: i32 = 0
+	let i: i32 = 0
+	while i < n {
+		if _byte_at(s, i) == 38 {
+			_add_pair(_slice(s, start, i), m)
+			start = i + 1
+		}
+		i = i + 1
+	}
+	if start <= n {
+		_add_pair(_slice(s, start, n), m)
+	}
+	back m
+}
+
+fn _cmp_str(a: string, b: string) i32 {
+	let na: i32 = _len(a)
+	let nb: i32 = _len(b)
+	let lim: i32 = na
+	if nb < lim {
+		lim = nb
+	}
+	let i: i32 = 0
+	while i < lim {
+		let ca: i32 = _byte_at(a, i)
+		let cb: i32 = _byte_at(b, i)
+		if ca < cb {
+			back 0 - 1
+		}
+		if ca > cb {
+			back 1
+		}
+		i = i + 1
+	}
+	if na < nb {
+		back 0 - 1
+	}
+	if na > nb {
+		back 1
+	}
+	back 0
+}
+
+fn _sort(a: []string) []string {
+	let r: []string = []
+	let n: i32 = len(a)
+	let i: i32 = 0
+	while i < n {
+		r = push(r, a[i])
+		i = i + 1
+	}
+	let k: i32 = 1
+	while k < n {
+		let key: string = r[k]
+		let j: i32 = k - 1
+		let done: bool = false
+		while j >= 0 and not done {
+			if _cmp_str(r[j], key) > 0 {
+				r[j + 1] = r[j]
+				j = j - 1
+			} else {
+				done = true
+			}
+		}
+		r[j + 1] = key
+		k = k + 1
+	}
+	back r
+}
+
+fn build_query(m: map) string {
+	let keys: []string = _sort(map_keys(m))
+	let r: string = ""
+	let i: i32 = 0
+	let n: i32 = len(keys)
+	while i < n {
+		if i > 0 {
+			r = r + "&"
+		}
+		let k: string = keys[i]
+		r = r + escape(k) + "=" + escape(m[k])
+		i = i + 1
+	}
+	back r
+}
+
+fn raw_query(u: string) string {
+	let q: i32 = _find_byte(u, 0, 63)
+	if q < 0 {
+		back ""
+	}
+	let n: i32 = _len(u)
+	let end: i32 = n
+	let h: i32 = _find_byte(u, q + 1, 35)
+	if h >= 0 {
+		end = h
+	}
+	back _slice(u, q + 1, end)
+}

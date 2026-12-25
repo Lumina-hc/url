@@ -1,0 +1,12 @@
+[package]
+name = "url"
+version = "0.1.0"
+description = "URL percent-encoding and query-string utilities for LuminaLang: escape, unescape, parse_query, build_query."
+license = "Apache-2.0"
+authors = ["Lumina-hc"]
+tags = ["url", "query", "encoding", "http"]
+
+[lib]
+modules = ["url"]
+
+[dependencies]
